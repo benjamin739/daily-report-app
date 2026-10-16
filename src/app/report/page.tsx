@@ -49,6 +49,7 @@ const PROJECTS = [
   "San Bernardino - 19th St. Storm Drain Improvements",
   "Santa Monica - Bodega Conversion",
   "Santa Clarita - Meditation Garden",
+  "Kitchen remodel-Meredith",
 ];
 
 const STATUSES = [
