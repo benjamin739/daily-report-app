@@ -2,6 +2,7 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
+import { authFetch } from "@/lib/authFetch";
 
 const TIME_OPTIONS = (() => {
   const options: string[] = [];
@@ -287,7 +288,7 @@ export default function ReportPage() {
       for (const pic of pictures) {
         const fd = new FormData();
         fd.append("file", pic);
-        const res = await fetch("/api/upload-photo", { method: "POST", body: fd });
+        const res = await authFetch("/api/upload-photo", { method: "POST", body: fd });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || "Photo upload failed");
         pictureUrls.push(data.url);
@@ -297,7 +298,7 @@ export default function ReportPage() {
       if (signSheet) {
         const fd = new FormData();
         fd.append("file", signSheet);
-        const res = await fetch("/api/upload-photo", { method: "POST", body: fd });
+        const res = await authFetch("/api/upload-photo", { method: "POST", body: fd });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || "Sign sheet upload failed");
         signSheetUrl = data.url;
@@ -325,7 +326,7 @@ export default function ReportPage() {
         })
         .join("\n\n");
 
-      const res = await fetch("/api/submit-report", {
+      const res = await authFetch("/api/submit-report", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ ...form, workersNames, workersHours, subcontractors, foremanName, foremanEmail, pictureUrls, signSheetUrl }),

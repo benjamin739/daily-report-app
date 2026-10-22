@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
+import { authFetch } from "@/lib/authFetch";
 import Link from "next/link";
 
 interface Report {
@@ -34,7 +35,7 @@ export default function AdminDashboard() {
   }, [router]);
 
   async function fetchReports() {
-    const res = await fetch("/api/admin/reports");
+    const res = await authFetch("/api/admin/reports");
     if (res.ok) {
       const data = await res.json();
       setReports(data.reports || []);

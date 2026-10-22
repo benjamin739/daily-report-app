@@ -78,9 +78,7 @@ export async function createDailyReport(data: DailyReportData) {
       "Project Name": {
         rich_text: [{ text: { content: data.projectName } }],
       },
-      Status: {
-        select: { name: data.status },
-      },
+      ...(data.status ? { Status: { select: { name: data.status } } } : {}),
       Activity: {
         rich_text: [{ text: { content: data.activity } }],
       },

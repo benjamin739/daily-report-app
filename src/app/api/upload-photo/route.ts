@@ -1,7 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getServiceClient } from "@/lib/supabase";
+import { requireUser } from "@/lib/auth";
 
 export async function POST(req: NextRequest) {
+  const auth = await requireUser(req);
+  if (auth.response) return auth.response;
+
   try {
     const formData = await req.formData();
     const file = formData.get("file") as File;

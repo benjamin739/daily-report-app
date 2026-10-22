@@ -1,7 +1,11 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { notion, DATABASE_ID } from "@/lib/notion";
+import { requireUser } from "@/lib/auth";
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  const auth = await requireUser(req, { admin: true });
+  if (auth.response) return auth.response;
+
   try {
     const response = await notion.databases.query({
       database_id: DATABASE_ID,

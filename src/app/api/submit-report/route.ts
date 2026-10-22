@@ -1,7 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createDailyReport } from "@/lib/notion";
+import { requireUser } from "@/lib/auth";
 
 export async function POST(req: NextRequest) {
+  const auth = await requireUser(req);
+  if (auth.response) return auth.response;
+
   try {
     const body = await req.json();
 
@@ -23,9 +27,9 @@ export async function POST(req: NextRequest) {
       signSheetUrl,
     } = body;
 
-    if (!date || !projectName) {
+    if (!date || !projectName || !status) {
       return NextResponse.json(
-        { error: "Date and project name are required" },
+        { error: "Date, project name, and status are required" },
         { status: 400 }
       );
     }

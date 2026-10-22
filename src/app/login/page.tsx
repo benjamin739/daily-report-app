@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { supabase } from "@/lib/supabase";
+import { supabase, describeAuthError } from "@/lib/supabase";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -21,7 +21,7 @@ export default function LoginPage() {
     });
 
     if (error) {
-      setError("Invalid email or password. Please try again.");
+      setError(describeAuthError(error));
       setLoading(false);
       return;
     }

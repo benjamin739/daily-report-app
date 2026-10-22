@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
+import { authFetch } from "@/lib/authFetch";
 import Link from "next/link";
 
 interface Foreman {
@@ -14,6 +15,8 @@ interface Foreman {
 export default function ForemenPage() {
   const router = useRouter();
   const [foremen, setForemen] = useState<Foreman[]>([]);
+  const [admins, setAdmins] = useState<Foreman[]>([]);
+  const [myId, setMyId] = useState("");
   const [loading, setLoading] = useState(true);
   const [showAdd, setShowAdd] = useState(false);
   const [newEmail, setNewEmail] = useState("");
@@ -29,15 +32,17 @@ export default function ForemenPage() {
         router.replace("/admin");
         return;
       }
+      setMyId(session.user.id);
       fetchForemen();
     });
   }, [router]);
 
   async function fetchForemen() {
-    const res = await fetch("/api/admin/foremen");
+    const res = await authFetch("/api/admin/foremen");
     if (res.ok) {
       const data = await res.json();
       setForemen(data.foremen || []);
+      setAdmins(data.admins || []);
     }
     setLoading(false);
   }
@@ -48,7 +53,7 @@ export default function ForemenPage() {
     setError("");
     setSuccess("");
 
-    const res = await fetch("/api/admin/foremen", {
+    const res = await authFetch("/api/admin/foremen", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -76,7 +81,7 @@ export default function ForemenPage() {
   async function handleRemove(id: string, name: string) {
     if (!confirm(`Remove ${name}? They will no longer be able to log in.`)) return;
 
-    const res = await fetch(`/api/admin/foremen?id=${id}`, { method: "DELETE" });
+    const res = await authFetch(`/api/admin/foremen?id=${id}`, { method: "DELETE" });
     if (res.ok) {
       setForemen((prev) => prev.filter((f) => f.id !== id));
       setSuccess(`${name} has been removed.`);
@@ -85,12 +90,36 @@ export default function ForemenPage() {
     }
   }
 
+  async function handleSetRole(id: string, name: string, role: "admin" | "foreman") {
+    const question =
+      role === "admin"
+        ? `Make ${name} an admin? They will be able to see all reports and manage accounts.`
+        : `Remove admin access from ${name}? They will go back to being a foreman.`;
+    if (!confirm(question)) return;
+    setError("");
+    setSuccess("");
+
+    const res = await authFetch("/api/admin/foremen", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id, role }),
+    });
+    const data = await res.json();
+
+    if (!res.ok) {
+      setError(data.error || "Failed to update role.");
+    } else {
+      setSuccess(role === "admin" ? `${name} is now an admin.` : `${name} is now a foreman.`);
+      fetchForemen();
+    }
+  }
+
   return (
     <div className="min-h-screen bg-gray-50">
       <div className="bg-gray-900 text-white px-5 py-4 flex items-center justify-between">
         <div>
           <h1 className="text-lg font-bold">Manage Foremen</h1>
-          <p className="text-gray-400 text-sm">{foremen.length} accounts</p>
+          <p className="text-gray-400 text-sm">{foremen.length} foremen · {admins.length} admins</p>
         </div>
         <Link href="/admin/dashboard" className="text-gray-400 text-sm hover:text-white">
           ← Dashboard
@@ -200,12 +229,49 @@ export default function ForemenPage() {
                   <div className="font-semibold text-gray-800">{foreman.full_name}</div>
                   <div className="text-sm text-gray-500">{foreman.email}</div>
                 </div>
-                <button
-                  onClick={() => handleRemove(foreman.id, foreman.full_name)}
-                  className="text-red-400 hover:text-red-600 text-sm font-medium px-3 py-1"
-                >
-                  Remove
-                </button>
+                <div className="flex items-center">
+                  <button
+                    onClick={() => handleSetRole(foreman.id, foreman.full_name, "admin")}
+                    className="text-blue-500 hover:text-blue-700 text-sm font-medium px-3 py-1"
+                  >
+                    Make Admin
+                  </button>
+                  <button
+                    onClick={() => handleRemove(foreman.id, foreman.full_name)}
+                    className="text-red-400 hover:text-red-600 text-sm font-medium px-3 py-1"
+                  >
+                    Remove
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* Admins list */}
+        <h2 className="font-bold text-gray-800 text-base mb-3 mt-8">Admins</h2>
+        {!loading && (
+          <div className="space-y-3">
+            {admins.map((admin) => (
+              <div
+                key={admin.id}
+                className="bg-white rounded-2xl p-4 shadow-sm flex items-center justify-between"
+              >
+                <div>
+                  <div className="font-semibold text-gray-800">
+                    {admin.full_name}
+                    {admin.id === myId && <span className="text-xs text-gray-400 font-normal ml-2">(you)</span>}
+                  </div>
+                  <div className="text-sm text-gray-500">{admin.email}</div>
+                </div>
+                {admin.id !== myId && (
+                  <button
+                    onClick={() => handleSetRole(admin.id, admin.full_name, "foreman")}
+                    className="text-gray-400 hover:text-red-600 text-sm font-medium px-3 py-1"
+                  >
+                    Remove Admin
+                  </button>
+                )}
               </div>
             ))}
           </div>
