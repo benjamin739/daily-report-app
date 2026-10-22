@@ -14,6 +14,8 @@ export interface DailyReportData {
   foremanName: string;
   workersNames: string;
   workersHours: string;
+  subcontractors: string;
+  workersNotes: string;
   tools: string;
   tomorrowsGoal: string;
   unforeseen: string;
@@ -90,6 +92,12 @@ export async function createDailyReport(data: DailyReportData) {
       },
       "Workers Hours": {
         rich_text: [{ text: { content: data.workersHours } }],
+      },
+      "Workers Notes": {
+        rich_text: [{ text: { content: data.workersNotes } }],
+      },
+      Subcontractors: {
+        rich_text: [{ text: { content: data.subcontractors } }],
       },
       Tools: {
         rich_text: [{ text: { content: data.tools } }],

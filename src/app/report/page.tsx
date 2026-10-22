@@ -16,11 +16,49 @@ const TIME_OPTIONS = (() => {
   return options;
 })();
 
+const TRADES = [
+  "General Labor",
+  "Carpentry",
+  "Framing",
+  "Drywall",
+  "Painting",
+  "Concrete",
+  "Masonry",
+  "Demolition",
+  "Electrical",
+  "Plumbing",
+  "HVAC",
+  "Roofing",
+  "Flooring",
+  "Tile",
+  "Cabinets / Millwork",
+  "Insulation",
+  "Welding / Metal",
+  "Landscaping",
+  "Other",
+];
+
 interface WorkerEntry {
+  name: string;
+  trade: string;
+  startTime: string;
+  endTime: string;
+}
+
+interface SubWorkerEntry {
   name: string;
   startTime: string;
   endTime: string;
 }
+
+interface SubEntry {
+  trade: string;
+  company: string;
+  notes: string;
+  workers: SubWorkerEntry[];
+}
+
+const newSubWorker = (): SubWorkerEntry => ({ name: "", startTime: "7:00 AM", endTime: "3:30 PM" });
 
 const PROJECTS = [
   "Will Roberts - ADU Renovation 2025",
@@ -62,11 +100,15 @@ const STATUSES = [
   "Punch List",
 ];
 
+// Statuses where a crew is on site, so the full report is required.
+const WORKING_STATUSES = ["Working Day", "Punch List"];
+
 interface FormData {
   date: string;
   projectName: string;
   status: string;
   activity: string;
+  workersNotes: string;
   tools: string;
   tomorrowsGoal: string;
   unforeseen: string;
@@ -83,17 +125,20 @@ export default function ReportPage() {
   const [signSheetPreview, setSignSheetPreview] = useState<string>("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
+  const errorRef = useRef<HTMLDivElement>(null);
   const picturesRef = useRef<HTMLInputElement>(null);
   const signSheetRef = useRef<HTMLInputElement>(null);
   const [workers, setWorkers] = useState<WorkerEntry[]>([
-    { name: "", startTime: "7:00 AM", endTime: "3:30 PM" },
+    { name: "", trade: "", startTime: "7:00 AM", endTime: "3:30 PM" },
   ]);
+  const [subs, setSubs] = useState<SubEntry[]>([]);
 
   const [form, setForm] = useState<FormData>({
     date: new Date().toISOString().split("T")[0],
     projectName: "",
     status: "",
     activity: "",
+    workersNotes: "",
     tools: "",
     tomorrowsGoal: "",
     unforeseen: "",
@@ -144,11 +189,44 @@ export default function ReportPage() {
   }
 
   function addWorker() {
-    setWorkers((prev) => [...prev, { name: "", startTime: "7:00 AM", endTime: "3:30 PM" }]);
+    setWorkers((prev) => [
+      ...prev,
+      { name: "", trade: prev[prev.length - 1]?.trade || "", startTime: "7:00 AM", endTime: "3:30 PM" },
+    ]);
   }
 
   function removeWorker(index: number) {
     setWorkers((prev) => prev.filter((_, i) => i !== index));
+  }
+
+  function addSub() {
+    setSubs((prev) => [...prev, { trade: "", company: "", notes: "", workers: [newSubWorker()] }]);
+  }
+
+  function removeSub(index: number) {
+    setSubs((prev) => prev.filter((_, i) => i !== index));
+  }
+
+  function updateSub(index: number, field: "trade" | "company" | "notes", value: string) {
+    setSubs((prev) => prev.map((s, i) => i === index ? { ...s, [field]: value } : s));
+  }
+
+  function addSubWorker(subIndex: number) {
+    setSubs((prev) => prev.map((s, i) => i === subIndex ? { ...s, workers: [...s.workers, newSubWorker()] } : s));
+  }
+
+  function removeSubWorker(subIndex: number, workerIndex: number) {
+    setSubs((prev) => prev.map((s, i) =>
+      i === subIndex ? { ...s, workers: s.workers.filter((_, j) => j !== workerIndex) } : s
+    ));
+  }
+
+  function updateSubWorker(subIndex: number, workerIndex: number, field: keyof SubWorkerEntry, value: string) {
+    setSubs((prev) => prev.map((s, i) =>
+      i === subIndex
+        ? { ...s, workers: s.workers.map((w, j) => j === workerIndex ? { ...w, [field]: value } : w) }
+        : s
+    ));
   }
 
   function handlePicturesChange(e: React.ChangeEvent<HTMLInputElement>) {
@@ -171,10 +249,38 @@ export default function ReportPage() {
     setPicturesPreviews((prev) => prev.filter((_, i) => i !== index));
   }
 
+  const isWorkingDay = WORKING_STATUSES.includes(form.status);
+
+  function missingFields(): string[] {
+    const missing: string[] = [];
+    if (!form.date) missing.push("Date");
+    if (!form.projectName) missing.push("Project Name");
+    if (!form.status) missing.push("Status");
+    if (!isWorkingDay) return missing;
+
+    const namedWorkers = workers.filter((w) => w.name.trim());
+    if (namedWorkers.length === 0) missing.push("At least one worker");
+    if (namedWorkers.some((w) => !w.trade)) missing.push("Trade for every worker");
+    subs.forEach((sub, i) => {
+      if (!sub.trade || !sub.company.trim()) missing.push(`Trade and company for Sub ${i + 1} (or remove it)`);
+    });
+    if (!form.activity.trim()) missing.push("Today's Activity");
+    if (pictures.length === 0) missing.push("At least one site picture");
+    return missing;
+  }
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    setSubmitting(true);
     setError("");
+
+    const missing = missingFields();
+    if (missing.length > 0) {
+      setError(`Please fill in: ${missing.join(", ")}.`);
+      requestAnimationFrame(() => errorRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }));
+      return;
+    }
+
+    setSubmitting(true);
 
     try {
       const pictureUrls: string[] = [];
@@ -197,19 +303,32 @@ export default function ReportPage() {
         signSheetUrl = data.url;
       }
 
-      const workersNames = workers.filter((w) => w.name.trim()).map((w) => w.name.trim()).join("\n");
-      const workersHours = workers
-        .filter((w) => w.name.trim())
-        .map((w) => {
-          const hours = calcHours(w.startTime, w.endTime);
-          return `${w.name.trim()} — ${w.startTime} to ${w.endTime}${hours ? ` (${hours})` : ""}`;
+      const timeLine = (w: { startTime: string; endTime: string }) => {
+        const hours = calcHours(w.startTime, w.endTime);
+        return `${w.startTime} to ${w.endTime}${hours ? ` (${hours})` : ""}`;
+      };
+      const withTrade = (w: WorkerEntry) => `${w.name.trim()}${w.trade ? ` (${w.trade})` : ""}`;
+
+      const namedWorkers = workers.filter((w) => w.name.trim());
+      const workersNames = namedWorkers.map(withTrade).join("\n");
+      const workersHours = namedWorkers.map((w) => `${withTrade(w)} — ${timeLine(w)}`).join("\n");
+
+      const subcontractors = subs
+        .filter((s) => s.company.trim() || s.trade)
+        .map((s) => {
+          const header = `${s.trade || "Trade not set"} — ${s.company.trim() || "Company not set"}`;
+          const crew = s.workers
+            .filter((w) => w.name.trim())
+            .map((w) => `  ${w.name.trim()} — ${timeLine(w)}`);
+          const notes = s.notes.trim() ? [`  Notes: ${s.notes.trim()}`] : [];
+          return [header, ...crew, ...notes].join("\n");
         })
-        .join("\n");
+        .join("\n\n");
 
       const res = await fetch("/api/submit-report", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...form, workersNames, workersHours, foremanName, foremanEmail, pictureUrls, signSheetUrl }),
+        body: JSON.stringify({ ...form, workersNames, workersHours, subcontractors, foremanName, foremanEmail, pictureUrls, signSheetUrl }),
       });
 
       const data = await res.json();
@@ -254,13 +373,13 @@ export default function ReportPage() {
           <h2 className="font-semibold text-gray-800 text-sm tracking-widest uppercase">Basic Information</h2>
 
           <div>
-            <label className={labelClass}>Date</label>
-            <input type="date" name="date" value={form.date} onChange={handleChange} required className={inputClass} />
+            <label className={labelClass}>Date <span className="text-red-500">*</span></label>
+            <input type="date" name="date" value={form.date} onChange={handleChange} className={inputClass} />
           </div>
 
           <div>
-            <label className={labelClass}>Project Name</label>
-            <select name="projectName" value={form.projectName} onChange={handleChange} required className={inputClass}>
+            <label className={labelClass}>Project Name <span className="text-red-500">*</span></label>
+            <select name="projectName" value={form.projectName} onChange={handleChange} className={inputClass}>
               <option value="">Select project...</option>
               {PROJECTS.map((p) => (
                 <option key={p} value={p}>{p}</option>
@@ -269,35 +388,23 @@ export default function ReportPage() {
           </div>
 
           <div>
-            <label className={labelClass}>Status</label>
-            <select name="status" value={form.status} onChange={handleChange} required className={inputClass}>
+            <label className={labelClass}>Status <span className="text-red-500">*</span></label>
+            <select name="status" value={form.status} onChange={handleChange} className={inputClass}>
               <option value="">Select status...</option>
               {STATUSES.map((s) => (
                 <option key={s} value={s}>{s}</option>
               ))}
             </select>
+            {form.status && !isWorkingDay && (
+              <p className="text-xs text-gray-500 mt-2">Not a working day: the rest of the report is optional.</p>
+            )}
           </div>
 
-        </div>
-
-        {/* Activities */}
-        <div className={sectionClass}>
-          <h2 className="font-semibold text-gray-800 text-sm tracking-widest uppercase">Activities</h2>
-
-          <div>
-            <label className={labelClass}>Activity</label>
-            <textarea name="activity" value={form.activity} onChange={handleChange} rows={3} placeholder="Describe today's activity..." className={inputClass} />
-          </div>
-
-          <div>
-            <label className={labelClass}>Tomorrow&apos;s Goal</label>
-            <textarea name="tomorrowsGoal" value={form.tomorrowsGoal} onChange={handleChange} rows={3} placeholder="What is planned for tomorrow?" className={inputClass} />
-          </div>
         </div>
 
         {/* Workers */}
         <div className={sectionClass}>
-          <h2 className="font-semibold text-gray-800 text-sm tracking-widest uppercase">Workers</h2>
+          <h2 className="font-semibold text-gray-800 text-sm tracking-widest uppercase">Workers {isWorkingDay && <span className="text-red-500">*</span>}</h2>
 
           <div className="space-y-3">
             {workers.map((worker, i) => {
@@ -323,6 +430,14 @@ export default function ReportPage() {
                     onChange={(e) => updateWorker(i, "name", e.target.value)}
                     className={inputClass}
                   />
+                  <select
+                    value={worker.trade}
+                    onChange={(e) => updateWorker(i, "trade", e.target.value)}
+                    className={inputClass}
+                  >
+                    <option value="">Select trade...</option>
+                    {TRADES.map((t) => <option key={t} value={t}>{t}</option>)}
+                  </select>
                   <div className="grid grid-cols-2 gap-2">
                     <div>
                       <label className="block text-xs text-gray-400 mb-1">Start Time</label>
@@ -360,6 +475,146 @@ export default function ReportPage() {
           >
             + Add Worker
           </button>
+
+          <div>
+            <label className={labelClass}>Notes</label>
+            <textarea name="workersNotes" value={form.workersNotes} onChange={handleChange} rows={3} placeholder="Notes for this crew / trade..." className={inputClass} />
+          </div>
+        </div>
+
+        {/* Subcontractors */}
+        <div className={sectionClass}>
+          <h2 className="font-semibold text-gray-800 text-sm tracking-widest uppercase">Subcontractors</h2>
+
+          {subs.length === 0 && (
+            <p className="text-sm text-gray-400">No subs on site today. Add one if a subcontractor worked this job.</p>
+          )}
+
+          <div className="space-y-3">
+            {subs.map((sub, si) => (
+              <div key={si} className="border border-gray-200 p-3 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-gray-400 tracking-widest uppercase">Sub {si + 1}</span>
+                  <button
+                    type="button"
+                    onClick={() => removeSub(si)}
+                    className="text-xs text-gray-400 hover:text-red-500 font-medium"
+                  >
+                    Remove
+                  </button>
+                </div>
+                <select
+                  value={sub.trade}
+                  onChange={(e) => updateSub(si, "trade", e.target.value)}
+                  className={inputClass}
+                >
+                  <option value="">Select trade...</option>
+                  {TRADES.map((t) => <option key={t} value={t}>{t}</option>)}
+                </select>
+                <input
+                  type="text"
+                  placeholder="Company name"
+                  value={sub.company}
+                  onChange={(e) => updateSub(si, "company", e.target.value)}
+                  className={inputClass}
+                />
+
+                {sub.workers.map((w, wi) => {
+                  const hours = calcHours(w.startTime, w.endTime);
+                  return (
+                    <div key={wi} className="border border-gray-100 p-3 space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-semibold text-gray-400 tracking-widest uppercase">Worker {wi + 1}</span>
+                        {sub.workers.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => removeSubWorker(si, wi)}
+                            className="text-xs text-gray-400 hover:text-red-500 font-medium"
+                          >
+                            Remove
+                          </button>
+                        )}
+                      </div>
+                      <input
+                        type="text"
+                        placeholder="Worker name"
+                        value={w.name}
+                        onChange={(e) => updateSubWorker(si, wi, "name", e.target.value)}
+                        className={inputClass}
+                      />
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <label className="block text-xs text-gray-400 mb-1">Start Time</label>
+                          <select
+                            value={w.startTime}
+                            onChange={(e) => updateSubWorker(si, wi, "startTime", e.target.value)}
+                            className={inputClass}
+                          >
+                            {TIME_OPTIONS.map((t) => <option key={t} value={t}>{t}</option>)}
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block text-xs text-gray-400 mb-1">End Time</label>
+                          <select
+                            value={w.endTime}
+                            onChange={(e) => updateSubWorker(si, wi, "endTime", e.target.value)}
+                            className={inputClass}
+                          >
+                            {TIME_OPTIONS.map((t) => <option key={t} value={t}>{t}</option>)}
+                          </select>
+                        </div>
+                      </div>
+                      {hours && (
+                        <div className="text-xs text-gray-500 font-medium">Total: {hours}</div>
+                      )}
+                    </div>
+                  );
+                })}
+
+                <button
+                  type="button"
+                  onClick={() => addSubWorker(si)}
+                  className="w-full py-2 border border-dashed border-gray-300 text-gray-500 font-medium hover:border-black hover:text-black transition-colors text-sm"
+                >
+                  + Add Sub Worker
+                </button>
+
+                <div>
+                  <label className={labelClass}>Notes{sub.trade ? ` — ${sub.trade}` : ""}</label>
+                  <textarea
+                    value={sub.notes}
+                    onChange={(e) => updateSub(si, "notes", e.target.value)}
+                    rows={2}
+                    placeholder="Notes for this sub..."
+                    className={inputClass}
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <button
+            type="button"
+            onClick={addSub}
+            className="w-full py-3 border-2 border-dashed border-gray-300 text-gray-500 font-medium hover:border-black hover:text-black transition-colors text-sm mt-1"
+          >
+            + Add Subcontractor
+          </button>
+        </div>
+
+        {/* Activity */}
+        <div className={sectionClass}>
+          <h2 className="font-semibold text-gray-800 text-sm tracking-widest uppercase">Activity</h2>
+
+          <div>
+            <label className={labelClass}>Today&apos;s Activity {isWorkingDay && <span className="text-red-500">*</span>}</label>
+            <textarea name="activity" value={form.activity} onChange={handleChange} rows={3} placeholder="Describe today's activity..." className={inputClass} />
+          </div>
+
+          <div>
+            <label className={labelClass}>Tomorrow&apos;s Goal</label>
+            <textarea name="tomorrowsGoal" value={form.tomorrowsGoal} onChange={handleChange} rows={3} placeholder="What is planned for tomorrow?" className={inputClass} />
+          </div>
         </div>
 
         {/* Equipment & Notes */}
@@ -396,7 +651,7 @@ export default function ReportPage() {
           <h2 className="font-semibold text-gray-800 text-sm tracking-widest uppercase">Photos</h2>
 
           <div>
-            <label className={labelClass}>Site Pictures</label>
+            <label className={labelClass}>Site Pictures {isWorkingDay && <span className="text-red-500">*</span>}</label>
             <button
               type="button"
               onClick={() => picturesRef.current?.click()}
@@ -444,7 +699,7 @@ export default function ReportPage() {
         </div>
 
         {error && (
-          <div className="border border-red-300 text-red-700 px-4 py-3 text-sm">
+          <div ref={errorRef} className="border border-red-300 text-red-700 px-4 py-3 text-sm">
             {error}
           </div>
         )}
